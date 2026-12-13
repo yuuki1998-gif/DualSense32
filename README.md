@@ -15,6 +15,18 @@ Either pad runs on any of the three links. Which one is on the other end is
 worked out by the link rather than guessed, and a call the connected pad
 cannot honour is refused where you can see it rather than dropped in silence.
 
+**Why this one**
+
+- **Wireless on an ESP32-S3.** Libraries built on the ESP32's own Bluetooth
+  Classic only run on the original ESP32. An S3 has no Classic radio; here a
+  cheap USB dongle stands in, so the S3's WiFi stays free for your own use.
+- **Both pads, one sketch.** DualSense and DualShock 4 through the same calls,
+  over a cable, a dongle or the built-in radio.
+- **The whole pad.** Adaptive triggers, touchpad, motion with calibration,
+  battery, light bar, rumble, and a short buzz when the pad connects.
+- **Tested without a pad.** Over 800 self-test checks against bytes taken from
+  Linux's driver and the Bluetooth specification, runnable on a bare board.
+
 > **Manual** — from unzipping to the first sketch running, with figures and
 > worked examples.
 > - English: [docs/MANUAL-en.md](docs/MANUAL-en.md), or open
@@ -380,8 +392,8 @@ The DualShock 4 has been run on an ESP32-S3 both ways, USB-direct and through
 the dongle, with a CUH-ZCT2. Accelerometer magnitude came out 1.001 g and a
 resting gyro within half a degree per second, neither of which holds unless
 the DualShock 4 offsets were used and the calibration was read again once the
-pad had named itself. The original-ESP32 Bluedroid route has the code but has
-not been confirmed on hardware.
+pad had named itself. The original-ESP32 Bluedroid route has run a DualSense
+on hardware (ESP32 Arduino core 4.0.0, December 2026).
 
 ### Things that will bite you
 
