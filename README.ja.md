@@ -242,6 +242,7 @@ pad.isDualShock4()                       // どちらのパッドか
 
 pad.lightbar(r, g, b);       // 各 0〜255
 pad.rumble(left, right);     // 各 0〜255
+pad.connectRumble(200, 255, 350); // つながったときの振動（0, 0, 0 で無し）
 pad.lightbarBlink(on, off);  // DualShock 4 のみ。10 ms 単位
 pad.playerLeds(10101);       // 光らせたい形をそのまま
 pad.micLed(1);               // 0 消灯 / 1 点灯 / 2 点滅

@@ -809,6 +809,24 @@ pad.rumble(0, 0);             // stop
 
 Left is a heavy low rumble, right a fine high one.
 
+**A pad buzzes briefly each time it connects**, so whoever is holding it can
+feel that it is in without looking at a screen. The default is 200 on the
+left, 255 on the right, for 350 ms.
+
+```cpp
+pad.connectRumble(200, 255, 350);   // the default (left, right, ms)
+pad.connectRumble(0, 0, 0);         // no buzz
+```
+
+- Set it in `setup()`. A change takes effect from the next connection.
+- The time is counted from the report that carries the buzz, so over
+  Bluetooth a pad that is slow to name itself still gets all of it.
+- When it ends, the rumble the sketch had set with `rumble()` goes back. It
+  does not write zero over it.
+- A `rumble()` call with a **different** value while it runs ends it there,
+  and the sketch's value stands. The same value again -- a sketch writing
+  `pad.rumble(l2, r2)` every frame with the triggers at rest -- lets it finish.
+
 ### 7-3. Player LEDs
 
 The five LEDs under the touchpad. **Write the pattern you want lit, as a
@@ -1209,6 +1227,7 @@ pad.rawMotion()              // pre-calibration LSB values
 ```cpp
 pad.lightbar(r, g, b);       // 0..255 each
 pad.rumble(left, right);     // 0..255 each
+pad.connectRumble(200, 255, 350); // the buzz on connecting (0, 0, 0 for none)
 pad.playerLeds(10101);       // write the pattern you want lit
 pad.playerLedsMask(0b10101); // if you already hold it as bits
 pad.micLed(1);               // 0 off / 1 on / 2 blink

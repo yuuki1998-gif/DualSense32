@@ -32,8 +32,16 @@
 
 #include <Arduino.h>
 
+#include "ds_connect_rumble.h"
 #include "ds_protocol.h"
 #include "ds_transport.h"
+
+/* The buzz a pad gets each time it connects, until connectRumble() says
+ * otherwise: both motors, about a third of a second, firm enough to feel through
+ * a glove. Left is the large motor, right the small one, as in rumble(). */
+#define DS_CONNECT_RUMBLE_LEFT  200
+#define DS_CONNECT_RUMBLE_RIGHT 255
+#define DS_CONNECT_RUMBLE_MS    350
 
 /* Buttons common to both pads. Use these in sketches unless the button only
  * exists on one controller. CREATE names the position used by CREATE on a
@@ -215,6 +223,22 @@ class DualSense32 {
   void lightbar(uint8_t r, uint8_t g, uint8_t b);
   void rumble(uint8_t left, uint8_t right);
 
+  /* A short buzz each time a pad connects, so whoever is holding it can feel
+   * that it is in. On unless turned off; the default is DS_CONNECT_RUMBLE_LEFT
+   * and DS_CONNECT_RUMBLE_RIGHT for DS_CONNECT_RUMBLE_MS milliseconds.
+   *
+   *   pad.connectRumble(200, 255, 350);   // the default
+   *   pad.connectRumble(0, 0, 0);         // off
+   *
+   * Set it in setup(); a change takes effect from the next connection. The
+   * time is counted from the report that carries the buzz, so over
+   * Bluetooth a pad that is slow to name itself still gets all of it. When
+   * it ends, the rumble the sketch had set goes back. A rumble() call while
+   * it runs with a different value ends it there, and the sketch's value
+   * stands; the same value again -- a sketch writing pad.rumble(l2, r2) every
+   * frame, triggers at rest -- lets it finish. */
+  void connectRumble(uint8_t left, uint8_t right, uint16_t ms);
+
   /* DualShock 4 only: let the pad blink the light bar by itself, in units of
    * 10 ms. A DualSense ignores it, so guarding the call is optional — but
    * nothing happens there, and a sketch that wants to blink on both has to do
@@ -318,6 +342,9 @@ class DualSense32 {
   /* True if this pad has `cap`; otherwise counts a refusal and returns false. */
   bool allow(uint16_t cap, const char *what);
 
+  /* rumble() without ending the connect buzz, for the buzz itself. */
+  void setRumble(uint8_t left, uint8_t right);
+
   /* False when this pad has no such button, counting a refusal as it goes.
    * ...Quiet asks the same question without counting, for the library's own
    * sweeps, which are enumeration rather than a sketch reaching for it. */
@@ -336,6 +363,10 @@ class DualSense32 {
   uint32_t lastSend_;
   volatile bool fresh_;
   portMUX_TYPE lock_;
+
+  /* The connect buzz, and the sketch's rumble it hands back at the end. */
+  ds_connect_rumble_t buzz_;
+  uint8_t keptLeft_, keptRight_;
 
   /* Mutable: the const query methods report refusals too. */
   mutable uint16_t refused_ = 0;

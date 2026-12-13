@@ -24,7 +24,7 @@ Picking the wrong board is the likeliest reason a build fails here. An ESP32-S3
 has no Bluetooth Classic radio, so on an S3 `ds_bt_bluedroid()` is not declared
 at all and the error names that rather than the real mistake.
 
-All 26 examples build. Fewer than 26 means something is broken.
+All 27 examples build. Fewer than 27 means something is broken.
 
 `arduino-cli` may not be on PATH; the Arduino IDE bundles a copy, on Windows
 under `resources/app/lib/backend/resources/`. It resolves this library from the

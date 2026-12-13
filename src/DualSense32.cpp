@@ -29,9 +29,13 @@ DualSense32::DualSense32(ds_transport_t *link)
       pending_(false),
       interval_(50),
       lastSend_(0),
-      fresh_(false) {
+      fresh_(false),
+      keptLeft_(0),
+      keptRight_(0) {
   portMUX_TYPE unlocked = portMUX_INITIALIZER_UNLOCKED;
   lock_ = unlocked;
+  ds_connect_rumble_init(&buzz_, DS_CONNECT_RUMBLE_LEFT,
+                         DS_CONNECT_RUMBLE_RIGHT, DS_CONNECT_RUMBLE_MS);
   memset(&now_, 0, sizeof(now_));
   memset(&was_, 0, sizeof(was_));
   memset(&incoming_, 0, sizeof(incoming_));
@@ -158,6 +162,21 @@ void DualSense32::update() {
     fresh_ = false;
   }
   portEXIT_CRITICAL(&lock_);
+
+  /* The buzz on connecting (ds_connect_rumble.h). Decided before sending, so
+   * the report that starts it is this one. */
+  switch (ds_connect_rumble_step(&buzz_, connected(), millis())) {
+    case DS_CONNECT_RUMBLE_START:
+      keptLeft_ = out_.rumble_left;
+      keptRight_ = out_.rumble_right;
+      setRumble(buzz_.left, buzz_.right);
+      break;
+    case DS_CONNECT_RUMBLE_RESTORE:
+      setRumble(keptLeft_, keptRight_);
+      break;
+    default:
+      break;
+  }
 
   /* Anything set since the last time goes out here, so that setting it was
    * enough. A sketch that would rather choose the moment calls send() and
@@ -294,6 +313,23 @@ bool DualSense32::allow(uint16_t cap, const char *what) {
 }
 
 void DualSense32::rumble(uint8_t left, uint8_t right) {
+  /* Plenty of sketches write the rumble every frame -- pad.rumble(l2, r2) --
+   * and at rest that is the same value the buzz will hand back. Letting that
+   * end the buzz cut it off before the motors had spun up. So only a value
+   * that differs from what the sketch had says it wants something else; then
+   * the buzz has nothing left to hand back and stops here. */
+  if (ds_connect_rumble_busy(&buzz_)) {
+    if (left == keptLeft_ && right == keptRight_) return;
+    ds_connect_rumble_cancel(&buzz_);
+  }
+  setRumble(left, right);
+}
+
+void DualSense32::connectRumble(uint8_t left, uint8_t right, uint16_t ms) {
+  ds_connect_rumble_set(&buzz_, left, right, ms);
+}
+
+void DualSense32::setRumble(uint8_t left, uint8_t right) {
   pending_ = true;
   out_.set_rumble = true;
   out_.rumble_left = left;
@@ -383,7 +419,11 @@ bool DualSense32::send() {
 
   pending_ = false;
   lastSend_ = millis();
-  return tr_->send(tr_, buf, n);
+  if (!tr_->send(tr_, buf, n)) return false;
+
+  /* The buzz is timed from the report that carries it. */
+  ds_connect_rumble_sent(&buzz_, lastSend_);
+  return true;
 }
 
 /* ========================================================================== */

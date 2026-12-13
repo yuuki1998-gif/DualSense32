@@ -250,6 +250,7 @@ pad.isDualShock4()                       // which pad it is
 
 pad.lightbar(r, g, b);       // 0..255 each
 pad.rumble(left, right);     // 0..255 each
+pad.connectRumble(200, 255, 350); // the buzz on connecting (0, 0, 0 for none)
 pad.lightbarBlink(on, off);  // DualShock 4 only, units of 10 ms
 pad.playerLeds(10101);       // write the pattern you want lit
 pad.micLed(1);               // 0 off / 1 on / 2 blink
