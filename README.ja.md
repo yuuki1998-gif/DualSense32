@@ -2,6 +2,10 @@
 
 [English](README.md) | [日本語](README.ja.md)
 
+<img src="https://github.com/yuuki1998-gif/DualSense32/releases/download/v1.8.2/DualSense32-demo.gif" alt="ESP32-S3 と USB Bluetooth ドングルで DualSense を動かしているところ。タッチパッドの指に合わせてライトバーの色が変わる" width="480">
+
+*ESP32-S3 ＋ USB Bluetooth ドングルで `1_Dongle/AllFeatures` を動かしたところ。*
+
 PS5 のコントローラ（DualSense）と PS4 のコントローラ（DualShock 4）を
 ESP32 から使うための Arduino ライブラリです。
 ボタン・スティック・トリガ・タッチパッド・ジャイロ・バッテリが読め、

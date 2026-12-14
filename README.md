@@ -2,6 +2,10 @@
 
 [English](README.md) | [日本語](README.ja.md)
 
+<img src="https://github.com/yuuki1998-gif/DualSense32/releases/download/v1.8.2/DualSense32-demo.gif" alt="A DualSense driven from an ESP32-S3 through a USB Bluetooth dongle: the light bar follows a finger on the touchpad" width="480">
+
+*`1_Dongle/AllFeatures` on an ESP32-S3 with a USB Bluetooth dongle.*
+
 A PlayStation 5 DualSense or a PlayStation 4 DualShock 4 on an ESP32.
 Buttons, sticks, triggers, touchpad, motion and battery come back; light bar
 colour and rumble go out, and on a DualSense the mic LED and all ten adaptive
