@@ -282,6 +282,7 @@ pad.printEvents(Serial);     // 変化したものだけ 1 行ずつ
     Basics/       繋がったことを確かめる最短のスケッチ
     ReceiveData/  パッドが返す値を全部表示
     SendData/     こちらから出せるものを全部
+    AllFeatures/  DualSense の入力も出力も全部を 1 本で試す（1_Dongle）
     DualShock4/   PS4 パッドと、違うところ（3 経路すべてにあります）
     DualShock4Only/  同じ内容を型で名指しする版（2_USBDirect のみ）
     EitherPad/    1 本のバイナリで両方のパッド。supports() で分岐（2_USBDirect のみ）

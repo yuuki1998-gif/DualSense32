@@ -153,6 +153,7 @@ DualSense32/               ← このまま使えます
 └── スケッチ例
     └── DualSense32
         ├── 1_Dongle
+        │   ├── AllFeatures
         │   ├── Basics
         │   ├── DualShock4
         │   ├── ReceiveData
@@ -861,6 +862,8 @@ pad.triggerRight(block);                    // 右トリガに適用
 
 **全種類を実際に触って試したいときは `SendData` サンプル**を書き込んでください。
 方向キーで切り替えて、L2 / R2 を引き比べられます。
+ライトバー・プレイヤー LED・マイク LED・振動・タッチパッド・ジャイロまで
+DualSense の全部を 1 本で試すなら `1_Dongle/AllFeatures` です（初代 ESP32 でもそのまま動きます）。
 
 ### 7-6. ライトバーの点滅 — DualShock 4 のみ
 

@@ -157,6 +157,7 @@ File
 └── Examples
     └── DualSense32
         ├── 1_Dongle
+        │   ├── AllFeatures
         │   ├── Basics
         │   ├── DualShock4
         │   ├── ReceiveData
@@ -902,7 +903,9 @@ Position runs **0 to 9**: 0 is untouched, 9 is pulled all the way in.
 > the real hardware accepted."
 
 **To feel all of them, flash the `SendData` example.** Switch effects with
-the d-pad and pull L2 / R2 to compare.
+the d-pad and pull L2 / R2 to compare. To try every part of a DualSense in
+one sketch -- light bar, player and mic lamps, rumble, touchpad, motion as
+well -- flash `1_Dongle/AllFeatures` (it runs unchanged on an original ESP32).
 
 ### 7-6. Blinking the light bar — DualShock 4 only
 

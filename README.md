@@ -291,6 +291,7 @@ trigger effects are in chapters 6 and 7 of the manual.
     Basics/       the shortest sketch that proves the link works
     ReceiveData/  everything the pad reports, as it happens
     SendData/     everything the host can drive
+    AllFeatures/  every part of a DualSense, in and out, in one sketch (1_Dongle)
     DualShock4/   a PS4 pad, and where it differs (all three routes)
     DualShock4Only/  the same, with the pad named in the type (2_USBDirect)
     EitherPad/    one binary, either pad, branching on supports() (2_USBDirect)
