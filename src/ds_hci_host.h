@@ -38,6 +38,19 @@ extern "C" {
 #define DS_HCI_HOST_TX_MAX 256
 #endif
 
+/* ACL that overtakes the Connection Complete naming its handle. Over USB the
+ * two travel on different endpoints and nothing orders one against the
+ * other, and a pad that calls in sends its first service discovery request
+ * the moment the link is up -- the race Android's L2CAP covers by holding
+ * such packets. What arrives that early is signalling, a few dozen bytes, so
+ * a handful of small slots is plenty. */
+#ifndef DS_HCI_HOST_EARLY_SLOTS
+#define DS_HCI_HOST_EARLY_SLOTS 4
+#endif
+#ifndef DS_HCI_HOST_EARLY_MAX
+#define DS_HCI_HOST_EARLY_MAX 64
+#endif
+
 /* ========================================================================== */
 /*                                  S T A T E                                 */
 /* ========================================================================== */
@@ -164,6 +177,17 @@ typedef struct {
    * supervision timeout be written. */
   bool is_central;
 
+  /* ACL held while a link is being set up and its handle is not known yet.
+   * Played back, in order, by the Connection Complete that names it; dropped
+   * by any other outcome. The controller always sends one Connection
+   * Complete per attempt, success or not, so nothing waits here for long. */
+  uint8_t early[DS_HCI_HOST_EARLY_SLOTS][DS_HCI_HOST_EARLY_MAX];
+  uint16_t early_len[DS_HCI_HOST_EARLY_SLOTS];
+  uint8_t early_count;
+  /* One line per link for ACL that could not be placed, not one per packet:
+   * a pad streams four hundred reports a second. */
+  bool said_acl_drop;
+
   ds_hci_reasm_t reasm;
   uint8_t tx[DS_HCI_HOST_TX_MAX];
 } ds_hci_host_t;
@@ -195,7 +219,9 @@ bool ds_hci_host_disconnect(ds_hci_host_t *h);
  *
  * Hand these every packet the transport pulls off the interrupt and bulk
  * endpoints, in arrival order. Packets that are not ours are ignored, so it
- * is safe to feed everything. */
+ * is safe to feed everything. ACL that arrives while a link is being set up,
+ * before the event that names its handle, is held and played back when that
+ * event comes (see DS_HCI_HOST_EARLY_SLOTS). */
 void ds_hci_host_handle_event(ds_hci_host_t *h, const uint8_t *pkt,
                                uint16_t len);
 void ds_hci_host_handle_acl(ds_hci_host_t *h, const uint8_t *pkt,

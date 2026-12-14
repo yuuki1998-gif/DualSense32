@@ -49,8 +49,39 @@ static bool emit(ds_hci_host_t *h, uint16_t len) {
   return true;
 }
 
+/* A new link attempt starts with nothing held over from the last one. */
+static void begin_attempt(ds_hci_host_t *h) {
+  h->early_count = 0;
+  h->said_acl_drop = false;
+}
+
+/* Only while a link is being set up or is up: after a disconnection the bulk
+ * pipe can still hand over a report or two for the old handle, and saying so
+ * every time would teach the reader to ignore this line. */
+static void say_acl_drop(ds_hci_host_t *h) {
+  if (h->said_acl_drop) return;
+  if (h->state != DS_HOST_CONNECTING && h->state != DS_HOST_CONNECTED) return;
+  h->said_acl_drop = true;
+  say(h, "hci: acl for no known link, dropped");
+}
+
+static void hold_early(ds_hci_host_t *h, const uint8_t *pkt, uint16_t len) {
+  if (h->early_count >= DS_HCI_HOST_EARLY_SLOTS ||
+      len > DS_HCI_HOST_EARLY_MAX) {
+    say_acl_drop(h);
+    return;
+  }
+  /* This line is the evidence that the race happened at all; the playback
+   * line that follows is the evidence it did no harm. */
+  if (h->early_count == 0) say(h, "hci: acl came before its link, holding it");
+  memcpy(h->early[h->early_count], pkt, len);
+  h->early_len[h->early_count] = len;
+  h->early_count++;
+}
+
 static void fail(ds_hci_host_t *h, const char *why) {
   say(h, why);
+  h->early_count = 0;   /* nothing held can belong to a link that is not coming */
   if (h->have_handle) {
     /* Giving up here without saying so leaves the link alive at the
      * controller. A retry that pages the same address right after gets ACL
@@ -291,6 +322,33 @@ static void on_cmd_status(ds_hci_host_t *h, const ds_hci_event_t *ev) {
   }
 }
 
+/*
+ * Plays back, in arrival order, whatever overtook the Connection Complete for
+ * `handle`. Over USB a pad that called in can have its first service
+ * discovery request on the bulk pipe before this event is off the interrupt
+ * one; dropping it left the pad waiting for an answer to a question nobody
+ * had heard, and the reconnect took as long as the pad took to ask again --
+ * or the thirty seconds it takes to give up.
+ */
+static void replay_early(ds_hci_host_t *h, uint16_t handle) {
+  uint8_t i, n = h->early_count;
+  bool said = false;
+
+  h->early_count = 0;   /* first: nothing below may be held a second time */
+  /* Stop as soon as anything played back brings the link down. */
+  for (i = 0; i < n && h->have_handle && h->state == DS_HOST_CONNECTING;
+       i++) {
+    ds_hci_acl_t a;
+    if (!ds_hci_parse_acl(h->early[i], h->early_len[i], &a)) continue;
+    if (a.handle != handle) continue;   /* some other attempt's; let it go */
+    if (!said) {
+      say(h, "hci: played back acl that came before its link");
+      said = true;
+    }
+    ds_hci_host_handle_acl(h, h->early[i], h->early_len[i]);
+  }
+}
+
 static void on_conn_complete(ds_hci_host_t *h, const ds_hci_event_t *ev) {
   ds_hci_conn_complete_t c;
   if (!ds_hci_parse_conn_complete(ev, &c)) return;
@@ -323,8 +381,15 @@ static void on_conn_complete(ds_hci_host_t *h, const ds_hci_event_t *ev) {
    * answers arrive as events; authentication starts from whichever of them
    * comes back, so a controller that refuses still gets there. */
   say(h, "hci: acl up, reading remote features");
-  emit(h, ds_hci_cmd_handle(h->tx, sizeof(h->tx),
-                             DS_HCI_READ_REMOTE_FEATURES, c.handle));
+  if (!emit(h, ds_hci_cmd_handle(h->tx, sizeof(h->tx),
+                                 DS_HCI_READ_REMOTE_FEATURES, c.handle))) {
+    /* The link has just been declared failed and its channels torn down
+     * above us; playing the pad's requests into that would rebuild a channel
+     * nothing can answer on. */
+    h->early_count = 0;
+    return;
+  }
+  replay_early(h, c.handle);
 }
 
 static void on_conn_request(ds_hci_host_t *h, const ds_hci_event_t *ev) {
@@ -345,6 +410,7 @@ static void on_conn_request(ds_hci_host_t *h, const ds_hci_event_t *ev) {
   }
   if (!link_idle(h)) return;   /* already busy; let it time out on their side */
 
+  begin_attempt(h);
   memcpy(h->peer_addr, r.addr, DS_HCI_BD_ADDR_LEN);
   h->inbound = true;
   h->is_central = false;   /* until the switch asked for below succeeds */
@@ -623,7 +689,20 @@ void ds_hci_host_handle_acl(ds_hci_host_t *h, const uint8_t *pkt,
   uint16_t whole_len = 0;
 
   if (h == NULL || !ds_hci_parse_acl(pkt, len, &a)) return;
-  if (!h->have_handle || a.handle != h->handle) return;
+  if (!h->have_handle) {
+    /* A link on its way up has a handle the controller has not told us
+     * yet. Anything else with no handle is the tail of one that has gone. */
+    if (h->state == DS_HOST_CONNECTING) {
+      hold_early(h, pkt, len);
+    } else {
+      say_acl_drop(h);
+    }
+    return;
+  }
+  if (a.handle != h->handle) {
+    say_acl_drop(h);
+    return;
+  }
 
   if (ds_hci_reasm_push(&h->reasm, &a, &whole, &whole_len) !=
       DS_HCI_REASM_DONE) {
@@ -728,6 +807,7 @@ bool ds_hci_host_start(ds_hci_host_t *h) {
   h->have_handle = false;
   h->encrypted = false;
   h->acl_credits = 0;
+  begin_attempt(h);
   ds_hci_reasm_reset(&h->reasm);
   set_state(h, DS_HOST_INITIALISING);
   return emit(h, build_step(h, STEP_RESET));
@@ -763,6 +843,7 @@ bool ds_hci_host_connect(ds_hci_host_t *h,
      * Inquiry Complete we would otherwise wait for never arrives. */
     emit(h, ds_hci_cmd(h->tx, sizeof(h->tx), DS_HCI_INQUIRY_CANCEL, NULL, 0));
   }
+  begin_attempt(h);
   memcpy(h->peer_addr, addr, DS_HCI_BD_ADDR_LEN);
   h->inbound = false;
   set_state(h, DS_HOST_CONNECTING);

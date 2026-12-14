@@ -71,8 +71,15 @@ static uint16_t l2capCid;
 static uint16_t l2capLen;
 static uint8_t l2capData[320];
 
+/* Set to make the next command fail to go out, as a full USB queue would. */
+static bool failNextCmd;
+
 static int fakeSendCmd(void* ctx, const uint8_t* pkt, uint16_t len) {
   (void)ctx;
+  if (failNextCmd) {
+    failNextCmd = false;
+    return -1;
+  }
   if (cmdCount == 0 && len <= sizeof(cmdBuf)) {
     memcpy(cmdBuf, pkt, len);
     cmdLen = len;
@@ -126,8 +133,21 @@ static void cbDeviceFound(void* ctx, const uint8_t addr[6], uint32_t cod,
   devicesFound++;
 }
 
+/* The host only ever logs fixed strings, so the pointer is enough. */
+static const char* lastLog;
+
+static void cbLog(void* ctx, const char* msg) {
+  (void)ctx;
+  lastLog = msg;
+}
+
+/* How many commands had gone out when the first L2CAP packet was handed up:
+ * the only way to see the order of the two from out here. */
+static int cmdsBeforeL2cap;
+
 static void cbL2cap(void* ctx, uint16_t cid, const uint8_t* data, uint16_t len) {
   (void)ctx;
+  if (l2capCount == 0) cmdsBeforeL2cap = cmdCount;
   l2capCid = cid;
   l2capLen = len;
   if (len <= sizeof(l2capData)) memcpy(l2capData, data, len);
@@ -147,7 +167,10 @@ static void freshHost() {
   cfg.on_device_found = cbDeviceFound;
   cfg.on_l2cap = cbL2cap;
   cfg.accept_peer = cbAcceptPeer;
+  cfg.log = cbLog;
   allowPeer = true;
+  lastLog = NULL;
+  failNextCmd = false;
   check("init accepts a zeroed config", ds_hci_host_init(&host, &cfg));
   cmdCount = aclCount = stateChanges = 0;
   devicesFound = l2capCount = 0;
@@ -575,6 +598,131 @@ static void testAclReceive() {
   check("foreign handle ignored", l2capCount == 0);
 }
 
+/* A pad calling in, up to the point where the handle is still unknown. */
+static void inboundUntilComplete() {
+  freshHost();
+  bringUp();
+  ds_hci_host_handle_event(&host, V_EVT_CONN_REQUEST,
+                            sizeof(V_EVT_CONN_REQUEST));
+  l2capCount = 0;
+}
+
+/*
+ * Over USB the Connection Complete comes off the interrupt pipe and the pad's
+ * first ACL off the bulk one, and nothing orders the two. A pad that called
+ * in asks its service discovery question at once. Arriving first, that used
+ * to be dropped for having no handle, and the reconnect waited for the pad to
+ * ask again -- or for the thirty seconds it takes to give up. Held instead,
+ * and handed up the moment the handle is known.
+ */
+static void testEarlyAcl() {
+  Serial.println("acl before its connection complete");
+
+  inboundUntilComplete();
+  ds_hci_host_handle_acl(&host, V_ACL_EARLY_SDP, sizeof(V_ACL_EARLY_SDP));
+  check("not handed up while the handle is unknown", l2capCount == 0);
+  check("and the log says it was held",
+        lastLog != NULL &&
+        strcmp(lastLog, "hci: acl came before its link, holding it") == 0);
+
+  cmdCount = 0;
+  cmdsBeforeL2cap = -1;
+  ds_hci_host_handle_event(&host, V_EVT_CONN_COMPLETE,
+                            sizeof(V_EVT_CONN_COMPLETE));
+  expectCmd("the features are read", V_CMD_REMOTE_FEAT,
+            sizeof(V_CMD_REMOTE_FEAT));
+  checkEq("and asked for before anything is played back", cmdsBeforeL2cap, 1);
+  checkEq("then the held packet is handed up", l2capCount, 1);
+  checkEq("on the signalling channel", l2capCid, 0x0001);
+  checkEq("whole", l2capLen, sizeof(V_SIG_SDP_CONN_REQ));
+  checkBytes("and unchanged", l2capData, V_SIG_SDP_CONN_REQ,
+             sizeof(V_SIG_SDP_CONN_REQ));
+  checkEq("nothing left held", host.early_count, 0);
+  check("and the log says it was played back",
+        lastLog != NULL &&
+        strcmp(lastLog, "hci: played back acl that came before its link") == 0);
+
+  /* Two early packets come out in the order they went in. */
+  inboundUntilComplete();
+  uint8_t second[sizeof(V_ACL_EARLY_SDP)];
+  memcpy(second, V_ACL_EARLY_SDP, sizeof(second));
+  second[9] = 0x02;                    /* signalling identifier */
+  ds_hci_host_handle_acl(&host, V_ACL_EARLY_SDP, sizeof(V_ACL_EARLY_SDP));
+  ds_hci_host_handle_acl(&host, second, sizeof(second));
+  ds_hci_host_handle_event(&host, V_EVT_CONN_COMPLETE,
+                            sizeof(V_EVT_CONN_COMPLETE));
+  checkEq("both handed up", l2capCount, 2);
+  checkEq("the second one last", l2capData[1], 0x02);
+
+  /* More than there are slots: the first ones are kept, the rest dropped.
+   * Each carries its own identifier so keeping and overwriting differ. */
+  inboundUntilComplete();
+  for (int i = 0; i < DS_HCI_HOST_EARLY_SLOTS + 2; i++) {
+    uint8_t pkt[sizeof(V_ACL_EARLY_SDP)];
+    memcpy(pkt, V_ACL_EARLY_SDP, sizeof(pkt));
+    pkt[9] = (uint8_t)(i + 1);
+    ds_hci_host_handle_acl(&host, pkt, sizeof(pkt));
+  }
+  checkEq("holding stops when the slots are full", host.early_count,
+          DS_HCI_HOST_EARLY_SLOTS);
+  ds_hci_host_handle_event(&host, V_EVT_CONN_COMPLETE,
+                            sizeof(V_EVT_CONN_COMPLETE));
+  checkEq("and those are handed up", l2capCount, DS_HCI_HOST_EARLY_SLOTS);
+  checkEq("the first ones, not the latest", l2capData[1],
+          DS_HCI_HOST_EARLY_SLOTS);
+
+  /* Held for an attempt that fails: let go, and not played into the next. */
+  inboundUntilComplete();
+  ds_hci_host_handle_acl(&host, V_ACL_EARLY_SDP, sizeof(V_ACL_EARLY_SDP));
+  ds_hci_host_handle_event(&host, V_EVT_CONN_FAILED, sizeof(V_EVT_CONN_FAILED));
+  checkEq("a failed attempt lets go of what it held", host.early_count, 0);
+  check("and hands none of it up", l2capCount == 0);
+  ds_hci_host_handle_event(&host, V_EVT_CONN_REQUEST,
+                            sizeof(V_EVT_CONN_REQUEST));
+  ds_hci_host_handle_event(&host, V_EVT_CONN_COMPLETE,
+                            sizeof(V_EVT_CONN_COMPLETE));
+  check("and the next link starts clean", l2capCount == 0);
+
+  /* The link comes up but the first command after it cannot be sent: the
+   * link is declared failed, so what was held must not be played into it. */
+  inboundUntilComplete();
+  ds_hci_host_handle_acl(&host, V_ACL_EARLY_SDP, sizeof(V_ACL_EARLY_SDP));
+  failNextCmd = true;
+  ds_hci_host_handle_event(&host, V_EVT_CONN_COMPLETE,
+                            sizeof(V_EVT_CONN_COMPLETE));
+  checkEq("a send failure fails the link", ds_hci_host_state(&host),
+          DS_HOST_FAILED);
+  check("and nothing held is played into it", l2capCount == 0);
+  checkEq("nor kept for later", host.early_count, 0);
+
+  /* Held under a handle that is not the one that comes up. */
+  inboundUntilComplete();
+  uint8_t foreign[sizeof(V_ACL_EARLY_SDP)];
+  memcpy(foreign, V_ACL_EARLY_SDP, sizeof(foreign));
+  foreign[0] = 0x0D;                   /* handle 0x000D */
+  ds_hci_host_handle_acl(&host, foreign, sizeof(foreign));
+  ds_hci_host_handle_event(&host, V_EVT_CONN_COMPLETE,
+                            sizeof(V_EVT_CONN_COMPLETE));
+  check("another handle's packet is not handed up", l2capCount == 0);
+
+  /* Too big for a slot: an input report is never part of link setup. */
+  inboundUntilComplete();
+  ds_hci_host_handle_acl(&host, V_ACL_IN, sizeof(V_ACL_IN));
+  checkEq("a packet too big to hold is not held", host.early_count, 0);
+
+  /* With no link on its way up there is nothing to hold for. */
+  freshHost();
+  bringUp();
+  l2capCount = 0;
+  ds_hci_host_handle_acl(&host, V_ACL_EARLY_SDP, sizeof(V_ACL_EARLY_SDP));
+  checkEq("nothing held while idle", host.early_count, 0);
+  ds_hci_host_handle_event(&host, V_EVT_CONN_REQUEST,
+                            sizeof(V_EVT_CONN_REQUEST));
+  ds_hci_host_handle_event(&host, V_EVT_CONN_COMPLETE,
+                            sizeof(V_EVT_CONN_COMPLETE));
+  check("so nothing turns up later", l2capCount == 0);
+}
+
 static void testAclSend() {
   Serial.println("acl send and fragmentation");
   bringUpSmallBuffers();
@@ -694,6 +842,7 @@ static void runAll() {
   testInbound();
   testInquiry();
   testAclReceive();
+  testEarlyAcl();
   testAclSend();
   testSendRejects();
   Serial.println();

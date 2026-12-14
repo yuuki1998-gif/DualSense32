@@ -65,6 +65,7 @@ ESP32-S3 / C3 / C6 / H2 には **Bluetooth Classic の無線が載っていま�
 `BARROT Bluetooth 6.0 Adapter`）。ESP32-S3 から見えた値は
 `33FA:0012` / class `E0/01/01` / product `UGREEN BT6.0 Adapter` / full speed で、
 ファームウェアの転送なしで動きました。
+Amazon ベーシックの USB Bluetooth アダプタでも動きました（2026 年 12 月・DS5 と DS4）。
 
 **ドングルは S3 のネイティブ USB 側**に挿します。もう一方は PC に挿したままにしてください
 （書き込み・シリアルモニタ・電源）。どちらがネイティブ USB か分からないボードは、

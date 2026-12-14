@@ -67,7 +67,8 @@ The Bluetooth 5.x / 6.0 on the box is irrelevant; only avoid the BLE-only ones.
 Developed against a **UGREEN Bluetooth 6.0 adapter** (Windows Device Manager
 calls it `BARROT Bluetooth 6.0 Adapter`). What the ESP32-S3 saw:
 `33FA:0012`, class `E0/01/01`, product `UGREEN BT6.0 Adapter`, full speed —
-and it needed no firmware upload.
+and it needed no firmware upload. An Amazon Basics USB Bluetooth adapter
+works too (December 2026, DualSense and DualShock 4).
 
 **The dongle goes in the S3's native USB port**, not the UART one; leave that
 plugged into the PC for flashing, the serial monitor and power. If you cannot
