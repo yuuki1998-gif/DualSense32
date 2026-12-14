@@ -18,6 +18,10 @@
  *
  * What it cannot tell you is whether the buzz is felt. That takes a pad in
  * a hand.
+ *
+ * The second half also checks what a sketch reads around a connection:
+ * sticks centred and nothing pressed until the pad's first report, rather
+ * than zeros (a stick read as fully over) or the last connection's values.
  */
 
 static int passCount = 0, failCount = 0;
@@ -348,6 +352,70 @@ static void testClassPutsBack() {
   check("ending at the sketch's zero", lastRumbleIs(0, 0));
 }
 
+/* A DualSense USB input report: these sticks, the hat at rest, cross as
+ * given, everything else zero. */
+static void feed(uint8_t lx, uint8_t ly, bool cross) {
+  uint8_t r[DS5_IN_USB_SIZE];
+  memset(r, 0, sizeof(r));
+  r[0] = DS5_IN_USB;
+  r[1] = lx;
+  r[2] = ly;
+  r[3] = 128;
+  r[4] = 128;
+  r[8] = 0x08 | (cross ? 0x20 : 0);
+  fake.on_report(r, sizeof(r), fake.user);
+}
+
+static bool atRest(DualSense32& pad) {
+  return pad.leftX() == 0 && pad.leftY() == 0 && pad.rightX() == 0 &&
+         pad.rightY() == 0 && pad.l2() == 0 && pad.r2() == 0 &&
+         !pad.down(DS_CROSS) && !pad.down(DS_UP);
+}
+
+static void testClassAtRestUntilFirstReport() {
+  Serial.println("DualSense32: what is read before the pad's first report");
+  freshFake();
+  DualSense32 pad(&fake);
+  pad.sendInterval(0);
+  pad.begin();
+
+  /* A robot reads the sticks as soon as connected() says yes. Zeros there
+   * are a stick held fully over. */
+  plugIn();
+  pad.update();
+  check("connected before any report", pad.connected());
+  check("sticks centred, nothing pressed, before the first report",
+        atRest(pad));
+
+  feed(255, 0, true);
+  pad.update();
+  check("the first report shows through", pad.leftX() > 0 &&
+                                          pad.leftY() < 0 &&
+                                          pad.down(DS_CROSS));
+
+  pullOut();
+  pad.update();
+  check("at rest while disconnected", atRest(pad));
+
+  /* The last connection's stick must not come back with the next one. */
+  plugIn();
+  pad.update();
+  check("at rest again on reconnecting, not the old values", atRest(pad));
+
+  /* Nor a report that was still in flight when the link dropped. */
+  pullOut();
+  feed(0, 255, true);
+  pad.update();
+  plugIn();
+  pad.update();
+  check("a report from before the drop is not used", atRest(pad));
+
+  feed(128, 0, false);
+  pad.update();
+  check("a fresh report after reconnecting is used",
+        pad.leftX() == 0 && pad.leftY() < 0 && !pad.down(DS_CROSS));
+}
+
 static void testClassOff() {
   Serial.println("DualSense32: turned off");
   freshFake();
@@ -380,6 +448,7 @@ static void runAll() {
   testClassSameValueEveryFrame();
   testClassPutsBack();
   testClassOff();
+  testClassAtRestUntilFirstReport();
 #endif
   Serial.println();
   Serial.printf("%d passed, %d failed  ->  %s\n", passCount, failCount,

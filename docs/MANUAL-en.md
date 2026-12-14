@@ -1016,10 +1016,11 @@ void loop() {
 }
 ```
 
-> The last value read stays put even after the radio drops. Drive off
-> `leftY()` alone without checking `connected()` and **the motors keep
-> spinning at whatever speed they had the instant the link died.** Zero the
-> outputs while not connected.
+> While not connected, and after connecting until the pad's first report,
+> the sticks read centred and nothing pressed (from 1.8.1; before that the
+> last values, or zeros -- a stick fully over -- stayed put). **Still zero the
+> outputs while not connected**: a sketch that keeps its own speed would keep
+> the motors spinning at whatever they had the instant the link died.
 
 ### 8-2. Toggling on each press
 

@@ -353,6 +353,11 @@ class DualSense32 {
 
   ds_transport_t *tr_;
   ds_state_t now_, was_, incoming_;
+  /* A report has come in since the link last came up. Until then a sketch
+   * reads a pad at rest -- sticks centred, nothing pressed -- not zeros,
+   * which are a stick held fully over, nor the last connection's values. */
+  bool live_;
+  static void atRest(ds_state_t *s);
   ds_motion_t nowRaw_, incomingRaw_;   /* before calibration */
   ds_output_t out_;
   ds_conn_state_t state_;

@@ -36,8 +36,9 @@ DualSense32::DualSense32(ds_transport_t *link)
   lock_ = unlocked;
   ds_connect_rumble_init(&buzz_, DS_CONNECT_RUMBLE_LEFT,
                          DS_CONNECT_RUMBLE_RIGHT, DS_CONNECT_RUMBLE_MS);
-  memset(&now_, 0, sizeof(now_));
-  memset(&was_, 0, sizeof(was_));
+  live_ = false;
+  atRest(&now_);
+  atRest(&was_);
   memset(&incoming_, 0, sizeof(incoming_));
   memset(&nowRaw_, 0, sizeof(nowRaw_));
   memset(&incomingRaw_, 0, sizeof(incomingRaw_));
@@ -85,6 +86,16 @@ void DualSense32::reportThunk(const uint8_t *report, uint16_t len, void *user) {
   self->incomingRaw_ = untouched;
   self->fresh_ = true;
   portEXIT_CRITICAL(&self->lock_);
+}
+
+/* Sticks centred, triggers out, nothing pressed. A zeroed state is not this:
+ * zero on a stick axis is the stop at one end. */
+void DualSense32::atRest(ds_state_t *s) {
+  memset(s, 0, sizeof(*s));
+  s->analog.lx = 128;
+  s->analog.ly = 128;
+  s->analog.rx = 128;
+  s->analog.ry = 128;
 }
 
 void DualSense32::stateThunk(ds_conn_state_t st, void *user) {
@@ -155,13 +166,27 @@ void DualSense32::update() {
    * they have to be kept before the new ones land. */
   was_ = now_;
 
+  /* Read once: the link's task can change it between two looks. */
+  const bool up = connected();
+
   portENTER_CRITICAL(&lock_);
-  if (fresh_) {
+  if (!up) {
+    /* Whatever was in flight when the link dropped belongs to the last
+     * connection, not the next one. */
+    fresh_ = false;
+  } else if (fresh_) {
     now_ = incoming_;
     nowRaw_ = incomingRaw_;
     fresh_ = false;
+    live_ = true;
   }
   portEXIT_CRITICAL(&lock_);
+
+  if (!up) live_ = false;
+  if (!live_) {
+    atRest(&now_);
+    memset(&nowRaw_, 0, sizeof(nowRaw_));
+  }
 
   /* The buzz on connecting (ds_connect_rumble.h). Decided before sending, so
    * the report that starts it is this one. */
